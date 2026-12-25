@@ -19,7 +19,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q
 
 ## Windows 설치 파일
 - GitHub: `main`에 올리면 Actions가 테스트 → 빌드 → 설치 프로그램(`jewelry-setup-버전.exe`) → 설치·업데이트·제거 시험을 하고, `v버전` 태그를 올리면 릴리스를 만든다. 사용법: [docs/GitHub_사용법.md](docs/GitHub_사용법.md)
-- 새 버전 배포: `app/version.py`의 VERSION을 올리고 `docs/release_notes/v버전.md` 작성 → 커밋 → `git tag v버전` → push
+- 새 버전 배포: `app/version.py`의 VERSION을 올리고 `docs/release_notes/v버전.md` 작성 → 커밋 → main에 push → GitHub 웹에서 릴리스(새 태그 `v버전`) 생성 → Actions가 설치 파일을 릴리스에 첨부
 
 ## Windows EXE 만들기(직접)
 - 새 PC 설치(한 번에): 맨 위 `설치하기.bat` 더블클릭 → 프로그램을 만들어 `D:\귀금속거래관리`(없으면 C:)에 설치하고 바탕화면 바로 가기 생성. 자세한 순서: [docs/새_PC_설치.md](docs/새_PC_설치.md)
