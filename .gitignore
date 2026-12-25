@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+build/*/
+!build/jewelry.spec
+dist/
+data/
+backup/
+exports/
+settings.json
+*.db
+*.db-wal
+*.db-shm

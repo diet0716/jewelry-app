@@ -1,0 +1,95 @@
+name: build-windows
+
+# main에 올리면: 테스트 → 프로그램 빌드 → 설치 프로그램 빌드 → 설치·업데이트·제거 시험 → 결과 파일 보관
+# v로 시작하는 태그(예: v1.4.0)를 올리면: 위 과정 + GitHub 릴리스 생성(각 PC 자동 업데이트가 여기서 받음)
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Test, build, self-test, installer
+        env:
+          PYTHONUTF8: "1"
+        run: python build/build.py --installer
+
+      - name: Installer test (install, run, update keeps data, uninstall keeps data)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = (Get-ChildItem dist -Filter "jewelry-setup-*.exe" | Select-Object -First 1).FullName
+          $dir = "C:\jewelry-install-test"
+          function Install() {
+            $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir","/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log"; throw "설치 실패 $($p.ExitCode)" }
+          }
+          function AppExe() { (Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notlike "unins*" } | Select-Object -First 1).FullName }
+
+          Install
+          $exe = AppExe
+          Start-Process -FilePath $exe -ArgumentList "--selftest" -Wait
+          $r = Get-Content "$dir\data\selftest.txt" -Encoding utf8
+          $r
+          if (-not ($r -match "RESULT=OK")) { throw "설치된 프로그램 자가 점검 실패" }
+
+          # 업데이트(같은 설치 파일로 덮어쓰기) 뒤에도 데이터 유지
+          Set-Content "$dir\data\keep-me.txt" "data"
+          $before = (Get-Item "$dir\data\jewelry.db").Length
+          Install
+          if (-not (Test-Path "$dir\data\keep-me.txt")) { throw "업데이트 후 데이터가 사라짐" }
+          if ((Get-Item "$dir\data\jewelry.db").Length -ne $before) { throw "업데이트 후 DB가 바뀜" }
+          Start-Process -FilePath (AppExe) -ArgumentList "--selftest" -Wait
+          if (-not ((Get-Content "$dir\data\selftest.txt" -Encoding utf8) -match "RESULT=OK")) { throw "업데이트 후 자가 점검 실패" }
+
+          # 제거 뒤에도 데이터 유지
+          Start-Process -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          Start-Sleep -Seconds 3
+          if (-not (Test-Path "$dir\data\jewelry.db")) { throw "제거 후 데이터가 사라짐" }
+          if (AppExe) { throw "제거 후에도 프로그램이 남음" }
+          "설치·업데이트·제거 시험 통과"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jewelry-windows
+          path: |
+            dist/jewelry-setup-*.exe
+            dist/jewelry-portable-*.zip
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $notes = "docs/release_notes/$tag.md"
+          $files = @((Get-ChildItem dist -Filter "jewelry-setup-*.exe").FullName) + @((Get-ChildItem dist -Filter "jewelry-portable-*.zip").FullName)
+          if (Test-Path $notes) {
+            gh release create $tag @files --title "귀금속거래관리 $tag" --notes-file $notes
+          } else {
+            gh release create $tag @files --title "귀금속거래관리 $tag" --notes "귀금속거래관리 $tag"
+          }
